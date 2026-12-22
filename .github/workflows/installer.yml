@@ -7,7 +7,12 @@ permissions:
   contents: write
 jobs:
   mac:
-    runs-on: macos-15
+    # GitHub is sometimes short of Macs, so ask for several kinds and use whichever builds
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Get JUCE
@@ -39,7 +44,7 @@ jobs:
             --version 1.0.${{ github.run_number }} --install-location /Library/Audio/Plug-Ins/VST3 PESER-Installer.pkg
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: mac-${{ matrix.os }}
           path: PESER-Installer.pkg
 
   windows:
@@ -76,11 +81,16 @@ jobs:
 
   release:
     needs: [mac, windows]
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          path: built
+      - name: Pick one Mac installer
+        run: |
+          cp "$(ls built/mac-*/PESER-Installer.pkg | head -1)" .
+          cp built/windows/PESER-Setup.exe .
       - name: Publish the downloads
         env:
           GH_TOKEN: ${{ github.token }}
