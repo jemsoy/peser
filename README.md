@@ -8,7 +8,7 @@ Browse a folder of keyboard samples and play them, with Simpler-style sound cont
 No samples are included. Click **Choose folder** and pick yours: one folder per voice, WAV, AIFF or FLAC, with the note at the end of each
 file name (`14-Piano_C3.wav`, C3 is middle C). Missing notes are filled in from the nearest one.
 
-**Download** from [Releases](https://github.com/jemsoy/level-up/releases) (look for **PESER**):
+**Download** from [Releases](../../releases/latest):
 
 - **Mac:** `PESER-Installer.pkg`. If macOS blocks it, open System Settings > Privacy & Security and click **Open Anyway**.
 - **Windows (64-bit):** `PESER-Setup.exe`. If SmartScreen appears, click **More info**, then **Run anyway**.

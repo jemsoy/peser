@@ -1,7 +1,7 @@
 name: Installers
 on:
   push:
-    branches: [peser]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -85,6 +85,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "peser-v1.0.${{ github.run_number }}" PESER-Installer.pkg PESER-Setup.exe \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "PESER 1.0.${{ github.run_number }}" \
+          gh release create "v1.0.${{ github.run_number }}" PESER-Installer.pkg PESER-Setup.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PESER 1.0.${{ github.run_number }}" \
             --notes "Mac: PESER-Installer.pkg (Apple silicon and Intel). Windows: PESER-Setup.exe (64-bit). Both install the VST3."
