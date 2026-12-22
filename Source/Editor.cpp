@@ -553,14 +553,16 @@ struct Menu : TextButton
     Menu (Peser& p, int i) : proc (p), id (i)
     {
         setTitle (p.state.getParameter (Peser::id (i))->getName (64));
-        onClick = [this]
-        {
-            PopupMenu m;
-            m.setLookAndFeel (&getLookAndFeel());
-            const auto items = param()->choices;
-            for (int k = 0; k < items.size(); ++k) m.addItem (k + 1, items[k], true, k == param()->getIndex());
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe = SafePointer<Menu> (this)] (int r) { if (safe != nullptr && r > 0) safe->pick (r - 1); });
-        };
+        onClick = [this] { open(); };
+    }
+    void open()
+    {
+        PopupMenu m;
+        m.setLookAndFeel (&getLookAndFeel());
+        const auto items = param()->choices;
+        for (int k = 0; k < items.size(); ++k) m.addItem (k + 1, items[k], true, k == param()->getIndex());
+        Component::SafePointer<Menu> safe (this);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe] (int r) { if (safe != nullptr && r > 0) safe.getComponent()->pick (r - 1); });
     }
     AudioParameterChoice* param() const { return dynamic_cast<AudioParameterChoice*> (proc.state.getParameter (Peser::id (id))); }
     void pick (int k) { auto* p = param(); p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 ((float) k)); p->endChangeGesture(); update(); }
