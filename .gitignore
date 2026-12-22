@@ -1,3 +1,5 @@
 build/
 JUCE
 *.pkg
+.tools/
+build.log
