@@ -1,0 +1,90 @@
+name: Installers
+on:
+  push:
+    branches: [peser]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get JUCE
+        run: |
+          git init -q JUCE
+          git -C JUCE fetch -q --depth 1 https://github.com/juce-framework/JUCE 2c30378c68f3a28774cb91b27bd2321992767d96
+          git -C JUCE checkout -q FETCH_HEAD
+      - name: Build (Apple silicon and Intel)
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCOPY_AFTER_BUILD=FALSE
+          cmake --build build --config Release -j 3
+      - name: Test the sampler
+        run: ./build/PeserTest_artefacts/Release/PeserTest
+      - name: Sign and validate the plugin
+        run: |
+          VST="build/Peser_artefacts/Release/VST3/PESER.vst3"
+          codesign --force --deep -s - "$VST"
+          lipo -archs "$VST/Contents/MacOS/PESER"
+          curl -fsSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --validate "$VST"
+      - name: Make the installer
+        run: |
+          mkdir stage
+          ditto "build/Peser_artefacts/Release/VST3/PESER.vst3" "stage/PESER.vst3"
+          pkgbuild --analyze --root stage components.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO components.plist
+          pkgbuild --root stage --component-plist components.plist --identifier com.jemsii.peser \
+            --version 1.0.${{ github.run_number }} --install-location /Library/Audio/Plug-Ins/VST3 PESER-Installer.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: PESER-Installer.pkg
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get JUCE
+        run: |
+          git init -q JUCE
+          git -C JUCE fetch -q --depth 1 https://github.com/juce-framework/JUCE 2c30378c68f3a28774cb91b27bd2321992767d96
+          git -C JUCE checkout -q FETCH_HEAD
+      - name: Build
+        run: |
+          cmake -B build -A x64 -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCOPY_AFTER_BUILD=FALSE
+          cmake --build build --config Release --parallel
+      - name: Test the sampler
+        run: ./build/PeserTest_artefacts/Release/PeserTest.exe
+      - name: Validate the plugin
+        run: |
+          curl -fsSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          7z x -y pluginval.zip > /dev/null
+          ./pluginval.exe --strictness-level 5 --validate-in-process --validate "build/Peser_artefacts/Release/VST3/PESER.vst3"
+      - name: Make the installer
+        run: |
+          ISCC=$(ls "/c/Program Files (x86)"/Inno\ Setup*/ISCC.exe "/c/Program Files"/Inno\ Setup*/ISCC.exe 2>/dev/null | tail -1 || true)
+          "$ISCC" "-DVersion=1.0.${{ github.run_number }}" windows-installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: PESER-Setup.exe
+
+  release:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "peser-v1.0.${{ github.run_number }}" PESER-Installer.pkg PESER-Setup.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "PESER 1.0.${{ github.run_number }}" \
+            --notes "Mac: PESER-Installer.pkg (Apple silicon and Intel). Windows: PESER-Setup.exe (64-bit). Both install the VST3."
