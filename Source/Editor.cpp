@@ -17,18 +17,95 @@ Font nameplate (float size)
     return Font (FontOptions (face).withHeight (size));
 }
 
-// the fine moulded grain of the plastic
-Image grain (int w, int h)
+// smooth blotches, 0 to 1
+struct Blotch
 {
+    float v[32][32];
+    explicit Blotch (Random& r) { for (auto& row : v) for (auto& x : row) x = r.nextFloat(); }
+    float at (float x, float y) const
+    {
+        const int i = (int) x, j = (int) y;
+        const float u = x - (float) i, w = y - (float) j, a = u * u * (3 - 2 * u), b = w * w * (3 - 2 * w);
+        auto g = [&] (int p, int q) { return v[q & 31][p & 31]; };
+        return (g (i, j) * (1 - a) + g (i + 1, j) * a) * (1 - b) + (g (i, j + 1) * (1 - a) + g (i + 1, j + 1) * a) * b;
+    }
+};
+
+// old plastic: rough grain, yellowed patches, dirt gathered at the edges
+Image agedShell (int w, int h)
+{
+    if (auto cached = ImageCache::getFromHashCode (0x5e5e51); cached.isValid()) return cached;
     Image im (Image::RGB, w, h, false);
-    Image::BitmapData d (im, Image::BitmapData::writeOnly);
-    Random rnd (7);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
+    {
+        Image::BitmapData d (im, Image::BitmapData::writeOnly);
+        Random rnd (7);
+        const Blotch big (rnd), mid (rnd), fine (rnd);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                const float fx = (float) x, fy = (float) y;
+                const float patch = big.at (fx / 260, fy / 260) * 0.65f + mid.at (fx / 90, fy / 90) * 0.35f;
+                const float pits = fine.at (fx / 2.6f, fy / 2.6f) - 0.5f, speck = rnd.nextFloat() - 0.5f;
+                const float rim = (float) jmin (x, w - 1 - x, y, h - 1 - y);
+                const float dirt = std::exp (-rim / 34) * (0.10f + 0.28f * mid.at (fx / 40, fy / 40));
+                const float yellow = jmax (0.0f, patch - 0.42f) * 0.9f;
+                float light = 1 + pits * 0.10f + speck * 0.12f - dirt - jmax (0.0f, 0.42f - patch) * 0.35f;
+                if (rnd.nextInt (2600) == 0) light -= 0.35f;
+                auto part = [light] (float c) { return (uint8) jlimit (0.0f, 255.0f, c * light); };
+                d.setPixelColour (x, y, Colour (part (208 + yellow * 14), part (202 - yellow * 8), part (189 - yellow * 78)));
+            }
+    }
+    ImageCache::addImageToCache (im, 0x5e5e51);
+    return im;
+}
+
+// scuffs, scratches and film grain laid over everything
+Image wear (int w, int h)
+{
+    if (auto cached = ImageCache::getFromHashCode (0x5e5e52); cached.isValid()) return cached;
+    Image im (Image::ARGB, w, h, true);
+    {
+        Graphics g (im);
+        Random rnd (23);
+        auto scratch = [&] (float x, float y, float length, float angle, float alpha, float thick)
         {
-            const float v = (rnd.nextFloat() - 0.5f) * 0.05f;
-            d.setPixelColour (x, y, v > 0 ? shell.interpolatedWith (Colours::white, v * 2) : shell.interpolatedWith (Colours::black, -v * 1.4f));
+            Path p;
+            p.startNewSubPath (x, y);
+            const float ex = x + length * std::cos (angle), ey = y + length * std::sin (angle), bow = (rnd.nextFloat() - 0.5f) * length * 0.15f;
+            p.quadraticTo ((x + ex) / 2 + bow, (y + ey) / 2 - bow, ex, ey);
+            g.setColour (Colours::black.withAlpha (alpha * 0.8f));
+            g.strokePath (p, PathStrokeType (thick), AffineTransform::translation (0, 1));
+            g.setColour (Colours::white.withAlpha (alpha));
+            g.strokePath (p, PathStrokeType (thick));
+        };
+        for (int i = 0; i < 90; ++i) // long light ones, mostly sideways
+            scratch (rnd.nextFloat() * (float) w, rnd.nextFloat() * (float) h, 30 + rnd.nextFloat() * 190, (rnd.nextFloat() - 0.5f) * 0.9f, 0.05f + rnd.nextFloat() * 0.16f, 0.8f + rnd.nextFloat() * 0.6f);
+        for (int patch = 0; patch < 16; ++patch) // rubbed areas, thickest near the edges
+        {
+            const bool atSide = patch % 2 == 0;
+            const float cx = atSide ? (rnd.nextBool() ? 60.0f : (float) w - 60) : rnd.nextFloat() * (float) w;
+            const float cy = atSide ? rnd.nextFloat() * (float) h : (rnd.nextBool() ? 40.0f : 262.0f), lean = rnd.nextFloat() * 3;
+            for (int i = 0; i < 26; ++i)
+                scratch (cx + (rnd.nextFloat() - 0.5f) * 110, cy + (rnd.nextFloat() - 0.5f) * 60, 8 + rnd.nextFloat() * 26, lean + rnd.nextFloat() * 0.5f, 0.08f + rnd.nextFloat() * 0.2f, 0.9f);
         }
+        for (int i = 0; i < 260; ++i) // chips and dust
+        {
+            const float z = 0.8f + rnd.nextFloat() * 2.4f;
+            g.setColour ((rnd.nextInt (3) == 0 ? Colours::white : Colour (0xff2b2118)).withAlpha (0.15f + rnd.nextFloat() * 0.35f));
+            g.fillEllipse (rnd.nextFloat() * (float) w, rnd.nextFloat() * (float) h, z, z * (0.6f + rnd.nextFloat() * 0.7f));
+        }
+    }
+    {
+        Image::BitmapData d (im, Image::BitmapData::readWrite);
+        Random rnd (5);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                const float n = rnd.nextFloat() + rnd.nextFloat() - 1;
+                d.setPixelColour (x, y, d.getPixelColour (x, y).overlaidWith ((n > 0 ? Colours::white : Colours::black).withAlpha (std::abs (n) * 0.17f)));
+            }
+    }
+    ImageCache::addImageToCache (im, 0x5e5e52);
     return im;
 }
 
@@ -284,7 +361,7 @@ struct Keyboard : Component
                 if (black (n) != (pass == 1)) continue;
                 const auto r = key (n).reduced (0.7f, 0);
                 const bool down = keys.isNoteOnForChannels (0xffff, n);
-                g.setColour (down ? teal : pass == 1 ? Colour (0xff1c1b20) : Colour (0xfff6f4ee));
+                g.setColour (down ? teal : pass == 1 ? Colour (0xff1c1b20) : Colour (0xffece4cd));
                 Path p;
                 p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), 3, 3, false, false, true, true);
                 g.fillPath (p);
@@ -615,7 +692,7 @@ struct SoundPage : Component
         const char* names[] = { "Filter", "Envelope", "LFO", "Voice" };
         for (int i = 0; i < 4; ++i)
         {
-            g.setColour (body);
+            g.setColour (Colours::white.withAlpha (0.16f));
             g.fillRoundedRectangle ((float) left (i), 158, (float) width (i), 176, 4);
             g.setColour (dim.withAlpha (0.35f));
             g.drawRoundedRectangle ((float) left (i) + 0.5f, 158.5f, (float) width (i) - 1, 175, 4, 1);
@@ -739,7 +816,8 @@ public:
 
         proc.addChangeListener (this);
         proc.openLastLibrary();
-        plastic = grain (256, 256);
+        plastic = agedShell ((panel + side * 2) * 2, 1292);
+        scuffs = wear ((panel + side * 2) * 2, 1292);
         setSize (panel + side * 2, 646);
         showPage();
         refresh();
@@ -781,8 +859,7 @@ public:
     void paint (Graphics& g) override
     {
         const float h = (float) getHeight();
-        g.setTiledImageFill (plastic, 0, 0, 1);
-        g.fillAll();
+        g.drawImage (plastic, getLocalBounds().toFloat());
         g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.4f), 0, 0, Colours::transparentWhite, 0, 26, false));
         g.fillRect (0, 0, getWidth(), 26);
         speaker (g, { 6, 150, side - 14, 376 }, true);
@@ -793,7 +870,7 @@ public:
         // three printed stripes, then the voice panel
         const Colour stripes[] = { violet, teal, yellow };
         for (int i = 0; i < 3; ++i) { g.setColour (stripes[i]); g.fillRect (-side, 129 + i * 3, getWidth(), 2); }
-        g.setColour (deep.withAlpha (0.8f));
+        g.setColour (Colour (0xff8d8268).withAlpha (0.2f));
         g.fillRoundedRectangle (4, 141, panel - 8, 388, 8);
         g.setColour (Colours::black.withAlpha (0.18f));
         g.drawRoundedRectangle (4.5f, 141.5f, panel - 9, 387, 8, 1);
@@ -849,6 +926,8 @@ public:
             g.drawText (t, 20, 184, 900, 340, Justification::centred);
         }
     }
+
+    void paintOverChildren (Graphics& g) override { g.drawImage (scuffs, getLocalBounds().toFloat()); }
 
     bool isInterestedInFileDrag (const StringArray& f) override { return f.size() == 1 && File (f[0]).isDirectory(); }
     void fileDragEnter (const StringArray&, int, int) override { dropping = true; repaint(); }
@@ -991,7 +1070,7 @@ private:
     static constexpr const char* names[] = { "Attack", "Release", "Filter", "Velocity", "Volume" };
     const Rectangle<int> sliderArea { 620 + side, 4, 320, 126 };
     static constexpr int panel = 940;
-    Image plastic;
+    Image plastic, scuffs;
 
     Peser& proc;
     Look look;
